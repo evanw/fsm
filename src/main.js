@@ -13,6 +13,9 @@ Link.prototype.getAnchorPoint = function() {
 	var dx = this.nodeB.x - this.nodeA.x;
 	var dy = this.nodeB.y - this.nodeA.y;
 	var scale = Math.sqrt(dx * dx + dy * dy);
+	if(scale === 0) {
+		return { 'x': this.nodeA.x, 'y': this.nodeA.y };
+	}
 	return {
 		'x': this.nodeA.x + dx * this.parallelPart - dy * this.perpendicularPart / scale,
 		'y': this.nodeA.y + dy * this.parallelPart + dx * this.perpendicularPart / scale
@@ -23,11 +26,12 @@ Link.prototype.setAnchorPoint = function(x, y) {
 	var dx = this.nodeB.x - this.nodeA.x;
 	var dy = this.nodeB.y - this.nodeA.y;
 	var scale = Math.sqrt(dx * dx + dy * dy);
+	if(scale === 0) return;
 	this.parallelPart = (dx * (x - this.nodeA.x) + dy * (y - this.nodeA.y)) / (scale * scale);
 	this.perpendicularPart = (dx * (y - this.nodeA.y) - dy * (x - this.nodeA.x)) / scale;
 	// snap to a straight line
 	if(this.parallelPart > 0 && this.parallelPart < 1 && Math.abs(this.perpendicularPart) < snapToPadding) {
-		this.lineAngleAdjust = (this.perpendicularPart < 0) * Math.PI;
+		this.lineAngleAdjust = (this.perpendicularPart < 0 ? Math.PI : 0);
 		this.perpendicularPart = 0;
 	}
 };
@@ -48,6 +52,19 @@ Link.prototype.getEndPointsAndCircle = function() {
 	}
 	var anchor = this.getAnchorPoint();
 	var circle = circleFromThreePoints(this.nodeA.x, this.nodeA.y, this.nodeB.x, this.nodeB.y, anchor.x, anchor.y);
+	if(!isFinite(circle.x) || !isFinite(circle.y) || !isFinite(circle.radius) || circle.radius === 0) {
+		var fallbackMidX = (this.nodeA.x + this.nodeB.x) / 2;
+		var fallbackMidY = (this.nodeA.y + this.nodeB.y) / 2;
+		var fallbackStart = this.nodeA.closestPointOnCircle(fallbackMidX, fallbackMidY);
+		var fallbackEnd = this.nodeB.closestPointOnCircle(fallbackMidX, fallbackMidY);
+		return {
+			'hasCircle': false,
+			'startX': fallbackStart.x,
+			'startY': fallbackStart.y,
+			'endX': fallbackEnd.x,
+			'endY': fallbackEnd.y,
+		};
+	}
 	var isReversed = (this.perpendicularPart > 0);
 	var reverseScale = isReversed ? 1 : -1;
 	var startAngle = Math.atan2(this.nodeA.y - circle.y, this.nodeA.x - circle.x) - reverseScale * nodeRadius / circle.radius;
@@ -96,7 +113,7 @@ Link.prototype.draw = function(c) {
 		if(endAngle < startAngle) {
 			endAngle += Math.PI * 2;
 		}
-		var textAngle = (startAngle + endAngle) / 2 + stuff.isReversed * Math.PI;
+		var textAngle = (startAngle + endAngle) / 2 + (stuff.isReversed ? Math.PI : 0);
 		var textX = stuff.circleX + stuff.circleRadius * Math.cos(textAngle);
 		var textY = stuff.circleY + stuff.circleRadius * Math.sin(textAngle);
 		drawText(c, this.text, textX, textY, textAngle, selectedObject == this);
@@ -113,7 +130,7 @@ Link.prototype.containsPoint = function(x, y) {
 	if(stuff.hasCircle) {
 		var dx = x - stuff.circleX;
 		var dy = y - stuff.circleY;
-		var distance = Math.sqrt(dx*dx + dy*dy) - stuff.circleRadius;
+		var distance = Math.sqrt(dx * dx + dy * dy) - stuff.circleRadius;
 		if(Math.abs(distance) < hitTargetPadding) {
 			var angle = Math.atan2(dy, dx);
 			var startAngle = stuff.startAngle;
@@ -136,7 +153,8 @@ Link.prototype.containsPoint = function(x, y) {
 	} else {
 		var dx = stuff.endX - stuff.startX;
 		var dy = stuff.endY - stuff.startY;
-		var length = Math.sqrt(dx*dx + dy*dy);
+		var length = Math.sqrt(dx * dx + dy * dy);
+		if(length === 0) return false;
 		var percent = (dx * (x - stuff.startX) + dy * (y - stuff.startY)) / (length * length);
 		var distance = (dx * (y - stuff.startY) - dy * (x - stuff.startX)) / length;
 		return (percent > 0 && percent < 1 && Math.abs(distance) < hitTargetPadding);
@@ -184,6 +202,12 @@ Node.prototype.closestPointOnCircle = function(x, y) {
 	var dx = x - this.x;
 	var dy = y - this.y;
 	var scale = Math.sqrt(dx * dx + dy * dy);
+	if(scale === 0) {
+		return {
+			'x': this.x + nodeRadius,
+			'y': this.y,
+		};
+	}
 	return {
 		'x': this.x + dx * nodeRadius / scale,
 		'y': this.y + dy * nodeRadius / scale,
@@ -191,7 +215,7 @@ Node.prototype.closestPointOnCircle = function(x, y) {
 };
 
 Node.prototype.containsPoint = function(x, y) {
-	return (x - this.x)*(x - this.x) + (y - this.y)*(y - this.y) < nodeRadius*nodeRadius;
+	return (x - this.x) * (x - this.x) + (y - this.y) * (y - this.y) < nodeRadius * nodeRadius;
 };
 
 function SelfLink(node, mouse) {
@@ -261,7 +285,7 @@ SelfLink.prototype.containsPoint = function(x, y) {
 	var stuff = this.getEndPointsAndCircle();
 	var dx = x - stuff.circleX;
 	var dy = y - stuff.circleY;
-	var distance = Math.sqrt(dx*dx + dy*dy) - stuff.circleRadius;
+	var distance = Math.sqrt(dx * dx + dy * dy) - stuff.circleRadius;
 	return (Math.abs(distance) < hitTargetPadding);
 };
 
@@ -322,7 +346,8 @@ StartLink.prototype.containsPoint = function(x, y) {
 	var stuff = this.getEndPoints();
 	var dx = stuff.endX - stuff.startX;
 	var dy = stuff.endY - stuff.startY;
-	var length = Math.sqrt(dx*dx + dy*dy);
+	var length = Math.sqrt(dx * dx + dy * dy);
+	if(length === 0) return false;
 	var percent = (dx * (x - stuff.startX) + dy * (y - stuff.startY)) / (length * length);
 	var distance = (dx * (y - stuff.startY) - dy * (x - stuff.startX)) / length;
 	return (percent > 0 && percent < 1 && Math.abs(distance) < hitTargetPadding);
@@ -385,12 +410,12 @@ function ExportAsLaTeX() {
 				endAngle += Math.PI * 2;
 			}
 			// TikZ needs the angles to be in between -2pi and 2pi or it breaks
-			if(Math.min(startAngle, endAngle) < -2*Math.PI) {
-				startAngle += 2*Math.PI;
-				endAngle += 2*Math.PI;
-			} else if(Math.max(startAngle, endAngle) > 2*Math.PI) {
-				startAngle -= 2*Math.PI;
-				endAngle -= 2*Math.PI;
+			if(Math.min(startAngle, endAngle) < -2 * Math.PI) {
+				startAngle += 2 * Math.PI;
+				endAngle += 2 * Math.PI;
+			} else if(Math.max(startAngle, endAngle) > 2 * Math.PI) {
+				startAngle -= 2 * Math.PI;
+				endAngle -= 2 * Math.PI;
 			}
 			startAngle = -startAngle;
 			endAngle = -endAngle;
@@ -422,11 +447,11 @@ function ExportAsLaTeX() {
 	};
 	this.measureText = function(text) {
 		var c = canvas.getContext('2d');
-		c.font = '20px "Times New Romain", serif';
+		c.font = '20px "Times New Roman", serif';
 		return c.measureText(text);
 	};
 	this.advancedFillText = function(text, originalText, x, y, angleOrNull) {
-		if(text.replace(' ', '').length > 0) {
+		if(text.trim().length > 0) {
 			var nodeParams = '';
 			// x and y start off as the center of the text, but will be moved to one side of the box when angleOrNull != null
 			if(angleOrNull != null) {
@@ -510,7 +535,7 @@ function ExportAsSVG() {
 	};
 	this.stroke = function() {
 		if(this._points.length == 0) return;
-		this._svgData += '\t<polygon stroke="' + this.strokeStyle + '" stroke-width="' + this.lineWidth + '" points="';
+		this._svgData += '\t<polyline fill="none" stroke="' + this.strokeStyle + '" stroke-width="' + this.lineWidth + '" points="';
 		for(var i = 0; i < this._points.length; i++) {
 			this._svgData += (i > 0 ? ' ' : '') + fixed(this._points[i].x, 3) + ',' + fixed(this._points[i].y, 3);
 		}
@@ -526,13 +551,13 @@ function ExportAsSVG() {
 	};
 	this.measureText = function(text) {
 		var c = canvas.getContext('2d');
-		c.font = '20px "Times New Romain", serif';
+		c.font = '20px "Times New Roman", serif';
 		return c.measureText(text);
 	};
 	this.fillText = function(text, x, y) {
 		x += this._transX;
 		y += this._transY;
-		if(text.replace(' ', '').length > 0) {
+		if(text.trim().length > 0) {
 			this._svgData += '\t<text x="' + fixed(x, 3) + '" y="' + fixed(y, 3) + '" font-family="Times New Roman" font-size="20">' + textToXML(text) + '</text>\n';
 		}
 	};
@@ -547,6 +572,7 @@ function ExportAsSVG() {
 var greekLetterNames = [ 'Alpha', 'Beta', 'Gamma', 'Delta', 'Epsilon', 'Zeta', 'Eta', 'Theta', 'Iota', 'Kappa', 'Lambda', 'Mu', 'Nu', 'Xi', 'Omicron', 'Pi', 'Rho', 'Sigma', 'Tau', 'Upsilon', 'Phi', 'Chi', 'Psi', 'Omega' ];
 
 function convertLatexShortcuts(text) {
+	text = text || '';
 	// html greek characters
 	for(var i = 0; i < greekLetterNames.length; i++) {
 		var name = greekLetterNames[i];
@@ -621,9 +647,18 @@ function ensureMobileTextInput() {
 
 	mobileTextInput.addEventListener('input', function() {
 		if(selectedObject != null && 'text' in selectedObject) {
+			stopSimulation();
 			selectedObject.text = mobileTextInput.value;
+			commitState();
 			resetCaret();
 			draw();
+		}
+	});
+
+	mobileTextInput.addEventListener('keydown', function(e) {
+		if(e.key === 'Enter' || e.key === 'Escape') {
+			e.preventDefault();
+			mobileTextInput.blur();
 		}
 	});
 
@@ -649,6 +684,7 @@ function syncMobileTextInput(shouldFocus) {
 }
 
 function drawText(c, originalText, x, y, angleOrNull, isSelected) {
+	originalText = originalText || '';
 	var text = convertLatexShortcuts(originalText);
 	c.font = '20px "Times New Roman", serif';
 	var width = c.measureText(text).width;
@@ -701,16 +737,15 @@ var nodeRadius = 30;
 var nodes = [];
 var links = [];
 
-var cursorVisible = true;
 var snapToPadding = 6; // pixels
 var hitTargetPadding = 6; // pixels
 var selectedObject = null; // either a Link or a Node
 var currentLink = null; // a Link
 var movingObject = false;
 var originalClick;
-var deltaMouseX = 0;
-var deltaMouseY = 0;
 var mobileTextInput = null;
+var simulatedObjects = new Set();
+var simulationTimers = [];
 
 function drawUsing(c) {
 	c.clearRect(0, 0, canvas.width, canvas.height);
@@ -718,13 +753,15 @@ function drawUsing(c) {
 	c.translate(0.5, 0.5);
 
 	for(var i = 0; i < nodes.length; i++) {
-		c.lineWidth = 1;
-		c.fillStyle = c.strokeStyle = (nodes[i] == selectedObject) ? 'blue' : 'black';
+		var isSimNode = simulatedObjects.has(nodes[i]);
+		c.lineWidth = isSimNode ? 2.5 : 1;
+		c.fillStyle = c.strokeStyle = isSimNode ? '#8b5cf6' : (nodes[i] == selectedObject ? 'blue' : 'black');
 		nodes[i].draw(c);
 	}
 	for(var i = 0; i < links.length; i++) {
-		c.lineWidth = 1;
-		c.fillStyle = c.strokeStyle = (links[i] == selectedObject) ? 'blue' : 'black';
+		var isSimLink = simulatedObjects.has(links[i]);
+		c.lineWidth = isSimLink ? 2.5 : 1;
+		c.fillStyle = c.strokeStyle = isSimLink ? '#8b5cf6' : (links[i] == selectedObject ? 'blue' : 'black');
 		links[i].draw(c);
 	}
 	if(currentLink != null) {
@@ -739,7 +776,7 @@ function drawUsing(c) {
 var needsRedraw = true;
 var renderLoopStarted = false;
 function draw() {
-    needsRedraw = true;
+	needsRedraw = true;
 }
 
 function renderLoop() {
@@ -747,12 +784,11 @@ function renderLoop() {
 		requestAnimationFrame(renderLoop);
 		return;
 	}
-    if (needsRedraw) {
-        drawUsing(canvas.getContext('2d'));
-        saveBackup();
-        needsRedraw = false;
-    }
-    requestAnimationFrame(renderLoop);
+	if(needsRedraw) {
+		drawUsing(canvas.getContext('2d'));
+		needsRedraw = false;
+	}
+	requestAnimationFrame(renderLoop);
 }
 
 function startRenderLoop() {
@@ -789,354 +825,39 @@ function snapNode(node) {
 	}
 }
 
-window.onload = function() {
-	canvas = document.getElementById('canvas');
-	if(isTouchDevice()) {
-		ensureMobileTextInput();
-	}
-	restoreBackup();
-	draw();
-	startRenderLoop();
-
-	canvas.onmousedown = function(e) {
-		canvas.focus();
-		var mouse = crossBrowserRelativeMousePos(e);
-		selectedObject = selectObject(mouse.x, mouse.y);
-		movingObject = false;
-		originalClick = mouse;
-
-		if(selectedObject != null) {
-			if(shift && selectedObject instanceof Node) {
-				currentLink = new SelfLink(selectedObject, mouse);
-			} else {
-				movingObject = true;
-				deltaMouseX = deltaMouseY = 0;
-				if(selectedObject.setMouseStart) {
-					selectedObject.setMouseStart(mouse.x, mouse.y);
-				}
-			}
-			resetCaret();
-		} else if(shift) {
-			currentLink = new TemporaryLink(mouse, mouse);
-		}
-		syncMobileTextInput(false);
-
-		draw();
-
-		if(canvasHasFocus()) {
-			// disable drag-and-drop only if the canvas is already focused
-			return false;
-		} else {
-			// otherwise, let the browser switch the focus away from wherever it was
-			resetCaret();
-			return true;
-		}
-	};
-
-	canvas.ondblclick = function(e) {
-		canvas.focus();
-		var mouse = crossBrowserRelativeMousePos(e);
-		selectedObject = selectObject(mouse.x, mouse.y);
-
-		if(selectedObject == null) {
-			selectedObject = new Node(mouse.x, mouse.y);
-			nodes.push(selectedObject);
-			resetCaret();
-			syncMobileTextInput(false);
-			draw();
-		} else if(selectedObject instanceof Node) {
-			selectedObject.isAcceptState = !selectedObject.isAcceptState;
-			syncMobileTextInput(false);
-			draw();
-		}
-	};
-
-	canvas.onmousemove = function(e) {
-		var mouse = crossBrowserRelativeMousePos(e);
-
-		if(currentLink != null) {
-			var targetNode = selectObject(mouse.x, mouse.y);
-			if(!(targetNode instanceof Node)) {
-				targetNode = null;
-			}
-
-			if(selectedObject == null) {
-				if(targetNode != null) {
-					currentLink = new StartLink(targetNode, originalClick);
-				} else {
-					currentLink = new TemporaryLink(originalClick, mouse);
-				}
-			} else {
-				if(targetNode == selectedObject) {
-					currentLink = new SelfLink(selectedObject, mouse);
-				} else if(targetNode != null) {
-					currentLink = new Link(selectedObject, targetNode);
-				} else {
-					currentLink = new TemporaryLink(selectedObject.closestPointOnCircle(mouse.x, mouse.y), mouse);
-				}
-			}
-			draw();
-		}
-
-		if(movingObject) {
-			selectedObject.setAnchorPoint(mouse.x, mouse.y);
-			if(selectedObject instanceof Node) {
-				snapNode(selectedObject);
-			}
-			draw();
-		}
-	};
-
-	canvas.onmouseup = function(e) {
-		movingObject = false;
-
-		if(currentLink != null) {
-			if(!(currentLink instanceof TemporaryLink)) {
-				selectedObject = currentLink;
-				links.push(currentLink);
-				resetCaret();
-				syncMobileTextInput(false);
-			}
-			currentLink = null;
-			draw();
-		}
-	};
-
-	// ---- Touch Support ----
-	var lastTapTime = 0;
-	var touchStartObject = null;
-	var touchStartedArrow = false;
-	var touchDidMove = false;
-
-	function getTouchPos(touch) {
-		var rect = canvas.getBoundingClientRect();
-		var scaleX = canvas.width / rect.width;
-		var scaleY = canvas.height / rect.height;
-		return {
-			'x': (touch.clientX - rect.left) * scaleX,
-			'y': (touch.clientY - rect.top) * scaleY
-		};
-	}
-
-	canvas.addEventListener('touchstart', function(e) {
-		e.preventDefault();
-		var touch = e.changedTouches[0];
-		var mouse = getTouchPos(touch);
-
-		// Double-tap to add state / toggle accept
-		var now = Date.now();
-		var doubleTap = (now - lastTapTime) < 300 && e.touches.length === 1;
-		lastTapTime = now;
-
-		if (doubleTap) {
-			selectedObject = selectObject(mouse.x, mouse.y);
-			if (selectedObject == null) {
-				selectedObject = new Node(mouse.x, mouse.y);
-				nodes.push(selectedObject);
-				resetCaret();
-				syncMobileTextInput(true);
-				draw();
-			} else if (selectedObject instanceof Node) {
-				selectedObject.isAcceptState = !selectedObject.isAcceptState;
-				syncMobileTextInput(true);
-				draw();
-			}
-			return;
-		}
-
-		selectedObject = selectObject(mouse.x, mouse.y);
-		movingObject = false;
-		originalClick = mouse;
-		touchStartObject = selectedObject;
-		touchStartedArrow = !!(shift && selectedObject instanceof Node);
-		touchDidMove = false;
-
-		if (selectedObject != null) {
-			if (shift && selectedObject instanceof Node) {
-				currentLink = new SelfLink(selectedObject, mouse);
-			} else {
-				movingObject = true;
-				deltaMouseX = deltaMouseY = 0;
-				if (selectedObject.setMouseStart) {
-					selectedObject.setMouseStart(mouse.x, mouse.y);
-				}
-			}
-			resetCaret();
-		} else if (shift) {
-			currentLink = new TemporaryLink(mouse, mouse);
-		}
-		syncMobileTextInput(false);
-		draw();
-	}, { passive: false });
-
-	canvas.addEventListener('touchmove', function(e) {
-		e.preventDefault();
-		var touch = e.changedTouches[0];
-		var mouse = getTouchPos(touch);
-		if(originalClick) {
-			var moveDx = mouse.x - originalClick.x;
-			var moveDy = mouse.y - originalClick.y;
-			if(moveDx * moveDx + moveDy * moveDy > 36) {
-				touchDidMove = true;
-			}
-		}
-
-		if (currentLink != null) {
-			var targetNode = selectObject(mouse.x, mouse.y);
-			if (!(targetNode instanceof Node)) targetNode = null;
-
-			if (selectedObject == null) {
-				if (targetNode != null) {
-					currentLink = new StartLink(targetNode, originalClick);
-				} else {
-					currentLink = new TemporaryLink(originalClick, mouse);
-				}
-			} else {
-				if (targetNode == selectedObject) {
-					currentLink = new SelfLink(selectedObject, mouse);
-				} else if (targetNode != null) {
-					currentLink = new Link(selectedObject, targetNode);
-				} else {
-					currentLink = new TemporaryLink(selectedObject.closestPointOnCircle(mouse.x, mouse.y), mouse);
-				}
-			}
-			draw();
-		}
-
-		if (movingObject) {
-			selectedObject.setAnchorPoint(mouse.x, mouse.y);
-			if (selectedObject instanceof Node) snapNode(selectedObject);
-			draw();
-		}
-	}, { passive: false });
-
-	canvas.addEventListener('touchend', function(e) {
-		e.preventDefault();
-		movingObject = false;
-		var touch = e.changedTouches[0];
-		var mouse = touch ? getTouchPos(touch) : originalClick;
-
-		if (currentLink != null) {
-			if(touchStartedArrow && touchStartObject instanceof Node) {
-				var targetNode = mouse ? selectObject(mouse.x, mouse.y) : null;
-				if(targetNode == touchStartObject || targetNode == null || !touchDidMove) {
-					currentLink = new SelfLink(touchStartObject, mouse || originalClick);
-				}
-			}
-			if (!(currentLink instanceof TemporaryLink)) {
-				selectedObject = currentLink;
-				links.push(currentLink);
-				resetCaret();
-				syncMobileTextInput(true);
-			}
-			currentLink = null;
-			draw();
-		} else if(!touchDidMove) {
-			syncMobileTextInput(true);
-		}
-		touchStartObject = null;
-		touchStartedArrow = false;
-		touchDidMove = false;
-
-		// Auto-reset arrow mode after gesture
-		if (window._touchArrowMode) {
-			shift = false;
-			window._touchArrowMode = false;
-			var btn = document.getElementById('btnArrowMode');
-			if (btn) {
-				btn.textContent = 'Arrow Mode';
-				btn.style.background = '';
-				btn.style.color = '';
-			}
-		}
-	}, { passive: false });
-
-	// Keep the 800x600 drawing space while scaling the visible canvas.
-	function resizeCanvas() {
-		var container = canvas.parentElement;
-		var containerStyle = window.getComputedStyle(container);
-		var paddingX = parseFloat(containerStyle.paddingLeft) + parseFloat(containerStyle.paddingRight);
-		var availW = Math.max(0, container.clientWidth - paddingX);
-		var cssWidth = Math.min(800, availW || window.innerWidth - 20);
-		canvas.style.width = cssWidth + 'px';
-		canvas.style.height = (cssWidth * 0.75) + 'px';
-	}
-	requestAnimationFrame(function() { resizeCanvas(); });
-	window.addEventListener('resize', resizeCanvas);
-}
-
 var shift = false;
-// Expose shift so the touch Arrow Mode button (in HTML) can toggle it
+window._touchArrowMode = false;
+
+// Expose shift so external scripts / debuggers can inspect or toggle it
 Object.defineProperty(window, '_fsmShift', {
 	get: function() { return shift; },
-	set: function(v) { shift = v; }
+	set: function(v) { shift = !!v; }
 });
 
-document.onkeydown = function(e) {
-	var key = crossBrowserKey(e);
-
-	if(key == 16) {
-		shift = true;
-	} else if(document.activeElement == mobileTextInput) {
-		return true;
-	} else if(!canvasHasFocus()) {
-		// don't read keystrokes when other things have focus
-		return true;
-	} else if(key == 8) { // backspace key
-		if(selectedObject != null && 'text' in selectedObject) {
-			selectedObject.text = selectedObject.text.substr(0, selectedObject.text.length - 1);
-			syncMobileTextInput(false);
-			resetCaret();
-			draw();
-		}
-
-		// backspace is a shortcut for the back button, but do NOT want to change pages
-		return false;
-	} else if(key == 46) { // delete key
-		deleteSelectedObject();
+function setArrowMode(active) {
+	window._touchArrowMode = !!active;
+	shift = !!active;
+	var btn = document.getElementById('btnArrowMode');
+	if(btn) {
+		btn.textContent = active ? 'Arrow ON' : 'Arrow Mode';
+		btn.classList.toggle('btn-active', !!active);
 	}
-};
+}
 
-document.onkeyup = function(e) {
-	var key = crossBrowserKey(e);
-
-	if(key == 16) {
-		shift = false;
+function stopSimulation() {
+	if(simulationTimers.length === 0 && simulatedObjects.size === 0) return;
+	for(var i = 0; i < simulationTimers.length; i++) {
+		clearTimeout(simulationTimers[i]);
 	}
-};
-
-document.onkeypress = function(e) {
-	// don't read keystrokes when other things have focus
-	var key = crossBrowserKey(e);
-	if(document.activeElement == mobileTextInput) {
-		return true;
-	}
-	if(!canvasHasFocus()) {
-		// don't read keystrokes when other things have focus
-		return true;
-	} else if(key >= 0x20 && key <= 0x7E && !e.metaKey && !e.altKey && !e.ctrlKey && selectedObject != null && 'text' in selectedObject) {
-		selectedObject.text += String.fromCharCode(key);
-		syncMobileTextInput(false);
-		resetCaret();
-		draw();
-
-		// don't let keys do their actions (like space scrolls down the page)
-		return false;
-	} else if(key == 8) {
-		// backspace is a shortcut for the back button, but do NOT want to change pages
-		return false;
-	}
-};
-
-function crossBrowserKey(e) {
-	e = e || window.event;
-	return e.which || e.keyCode;
+	simulationTimers = [];
+	simulatedObjects.clear();
+	draw();
 }
 
 function crossBrowserRelativeMousePos(e) {
 	var rect = canvas.getBoundingClientRect();
-	var scaleX = canvas.width / rect.width;
-	var scaleY = canvas.height / rect.height;
+	var scaleX = canvas.width / (rect.width || 1);
+	var scaleY = canvas.height / (rect.height || 1);
 	var clientX = (e.touches && e.touches[0]) ? e.touches[0].clientX : e.clientX;
 	var clientY = (e.touches && e.touches[0]) ? e.touches[0].clientY : e.clientY;
 	return {
@@ -1147,16 +868,41 @@ function crossBrowserRelativeMousePos(e) {
 
 function output(text) {
 	var element = document.getElementById('output');
-	element.style.display = 'block';
+	if(!element) return;
 	element.value = text;
+	element.classList.toggle('active', Boolean(text && text.trim() !== ''));
+	if(text && text.trim() !== '') {
+		element.focus();
+		element.select();
+	}
 }
 
 function saveAsPNG() {
+	if(!canvas) return;
 	var oldSelectedObject = selectedObject;
+	var oldSimulated = simulatedObjects;
 	selectedObject = null;
-	drawUsing(canvas.getContext('2d'));
+	simulatedObjects = new Set();
+
+	var exportCanvas = document.createElement('canvas');
+	exportCanvas.width = canvas.width;
+	exportCanvas.height = canvas.height;
+	var exportCtx = exportCanvas.getContext('2d');
+
+	var layerCanvas = document.createElement('canvas');
+	layerCanvas.width = canvas.width;
+	layerCanvas.height = canvas.height;
+	drawUsing(layerCanvas.getContext('2d'));
+
+	exportCtx.fillStyle = '#ffffff';
+	exportCtx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
+	exportCtx.drawImage(layerCanvas, 0, 0);
+
 	selectedObject = oldSelectedObject;
-	var pngData = canvas.toDataURL('image/png');
+	simulatedObjects = oldSimulated;
+	draw();
+
+	var pngData = exportCanvas.toDataURL('image/png');
 	var a = document.createElement('a');
 	a.href = pngData;
 	a.download = 'fsm.png';
@@ -1164,40 +910,44 @@ function saveAsPNG() {
 }
 
 function saveAsSVG() {
+	if(!canvas) return;
 	var exporter = new ExportAsSVG();
 	var oldSelectedObject = selectedObject;
+	var oldSimulated = simulatedObjects;
 	selectedObject = null;
+	simulatedObjects = new Set();
 	drawUsing(exporter);
 	selectedObject = oldSelectedObject;
-	var svgData = exporter.toSVG();
-	output(svgData);
-	// Chrome isn't ready for this yet, the 'Save As' menu item is disabled
-	// document.location.href = 'data:image/svg+xml;base64,' + btoa(svgData);
+	simulatedObjects = oldSimulated;
+	output(exporter.toSVG());
 }
 
 function saveAsLaTeX() {
+	if(!canvas) return;
 	var exporter = new ExportAsLaTeX();
 	var oldSelectedObject = selectedObject;
+	var oldSimulated = simulatedObjects;
 	selectedObject = null;
+	simulatedObjects = new Set();
 	drawUsing(exporter);
 	selectedObject = oldSelectedObject;
-	var texData = exporter.toLaTeX();
-	output(texData);
+	simulatedObjects = oldSimulated;
+	output(exporter.toLaTeX());
 }
 
 function det(a, b, c, d, e, f, g, h, i) {
-	return a*e*i + b*f*g + c*d*h - a*f*h - b*d*i - c*e*g;
+	return a * e * i + b * f * g + c * d * h - a * f * h - b * d * i - c * e * g;
 }
 
 function circleFromThreePoints(x1, y1, x2, y2, x3, y3) {
 	var a = det(x1, y1, 1, x2, y2, 1, x3, y3, 1);
-	var bx = -det(x1*x1 + y1*y1, y1, 1, x2*x2 + y2*y2, y2, 1, x3*x3 + y3*y3, y3, 1);
-	var by = det(x1*x1 + y1*y1, x1, 1, x2*x2 + y2*y2, x2, 1, x3*x3 + y3*y3, x3, 1);
-	var c = -det(x1*x1 + y1*y1, x1, y1, x2*x2 + y2*y2, x2, y2, x3*x3 + y3*y3, x3, y3);
+	var bx = -det(x1 * x1 + y1 * y1, y1, 1, x2 * x2 + y2 * y2, y2, 1, x3 * x3 + y3 * y3, y3, 1);
+	var by = det(x1 * x1 + y1 * y1, x1, 1, x2 * x2 + y2 * y2, x2, 1, x3 * x3 + y3 * y3, x3, 1);
+	var c = -det(x1 * x1 + y1 * y1, x1, y1, x2 * x2 + y2 * y2, x2, y2, x3 * x3 + y3 * y3, x3, y3);
 	return {
-		'x': -bx / (2*a),
-		'y': -by / (2*a),
-		'radius': Math.sqrt(bx*bx + by*by - 4*a*c) / (2*Math.abs(a))
+		'x': -bx / (2 * a),
+		'y': -by / (2 * a),
+		'radius': Math.sqrt(bx * bx + by * by - 4 * a * c) / (2 * Math.abs(a))
 	};
 }
 
@@ -1205,48 +955,104 @@ function fixed(number, digits) {
 	return number.toFixed(digits).replace(/0+$/, '').replace(/\.$/, '');
 }
 
+function readStorage(key) {
+	try {
+		return window.localStorage ? window.localStorage.getItem(key) : null;
+	} catch(e) {
+		return null;
+	}
+}
+
+function writeStorage(key, value) {
+	try {
+		if(window.localStorage) {
+			window.localStorage.setItem(key, value);
+		}
+	} catch(e) {
+		// Ignore quota / private-mode storage errors
+	}
+}
+
+function deserializeFSM(jsonStr) {
+	if(typeof jsonStr !== 'string' || !jsonStr.trim()) {
+		return null;
+	}
+	var backup = JSON.parse(jsonStr);
+	if(!backup || !Array.isArray(backup.nodes) || !Array.isArray(backup.links)) {
+		throw new Error('Invalid FSM format: expected "nodes" and "links" arrays.');
+	}
+
+	var parsedNodes = [];
+	for(var i = 0; i < backup.nodes.length; i++) {
+		var backupNode = backup.nodes[i];
+		if(!backupNode || typeof backupNode.x !== 'number' || typeof backupNode.y !== 'number' || !isFinite(backupNode.x) || !isFinite(backupNode.y)) {
+			continue;
+		}
+		var node = new Node(backupNode.x, backupNode.y);
+		node.isAcceptState = Boolean(backupNode.isAcceptState);
+		node.text = typeof backupNode.text === 'string' ? backupNode.text : '';
+		parsedNodes.push(node);
+	}
+
+	var parsedLinks = [];
+	for(var j = 0; j < backup.links.length; j++) {
+		var backupLink = backup.links[j];
+		if(!backupLink || typeof backupLink.type !== 'string') continue;
+
+		var link = null;
+		if(backupLink.type == 'SelfLink') {
+			var selfNode = parsedNodes[backupLink.node];
+			if(!selfNode) continue;
+			link = new SelfLink(selfNode);
+			link.anchorAngle = isFinite(backupLink.anchorAngle) ? backupLink.anchorAngle : 0;
+			link.text = typeof backupLink.text === 'string' ? backupLink.text : '';
+		} else if(backupLink.type == 'StartLink') {
+			var startNode = parsedNodes[backupLink.node];
+			if(!startNode) continue;
+			link = new StartLink(startNode);
+			link.deltaX = isFinite(backupLink.deltaX) ? backupLink.deltaX : -50;
+			link.deltaY = isFinite(backupLink.deltaY) ? backupLink.deltaY : 0;
+			link.text = typeof backupLink.text === 'string' ? backupLink.text : '';
+		} else if(backupLink.type == 'Link') {
+			var nodeA = parsedNodes[backupLink.nodeA];
+			var nodeB = parsedNodes[backupLink.nodeB];
+			if(!nodeA || !nodeB) continue;
+			link = new Link(nodeA, nodeB);
+			link.parallelPart = isFinite(backupLink.parallelPart) ? backupLink.parallelPart : 0.5;
+			link.perpendicularPart = isFinite(backupLink.perpendicularPart) ? backupLink.perpendicularPart : 0;
+			link.text = typeof backupLink.text === 'string' ? backupLink.text : '';
+			link.lineAngleAdjust = isFinite(backupLink.lineAngleAdjust) ? backupLink.lineAngleAdjust : 0;
+		}
+		if(link != null) {
+			parsedLinks.push(link);
+		}
+	}
+
+	return { nodes: parsedNodes, links: parsedLinks };
+}
+
+function applyDeserializedFSM(parsed) {
+	nodes = parsed.nodes;
+	links = parsed.links;
+}
+
 function restoreBackup() {
-	if(!localStorage || !JSON) {
+	var raw = readStorage('fsm');
+	if(!raw) {
+		nodes = [];
+		links = [];
 		return;
 	}
 
 	try {
-		var backup = JSON.parse(localStorage['fsm']);
-		nodes = [];
-		links = [];
-
-		for(var i = 0; i < backup.nodes.length; i++) {
-			var backupNode = backup.nodes[i];
-			var node = new Node(backupNode.x, backupNode.y);
-			node.isAcceptState = backupNode.isAcceptState;
-			node.text = backupNode.text;
-			nodes.push(node);
-		}
-		for(var i = 0; i < backup.links.length; i++) {
-			var backupLink = backup.links[i];
-			var link = null;
-			if(backupLink.type == 'SelfLink') {
-				link = new SelfLink(nodes[backupLink.node]);
-				link.anchorAngle = backupLink.anchorAngle;
-				link.text = backupLink.text;
-			} else if(backupLink.type == 'StartLink') {
-				link = new StartLink(nodes[backupLink.node]);
-				link.deltaX = backupLink.deltaX;
-				link.deltaY = backupLink.deltaY;
-				link.text = backupLink.text;
-			} else if(backupLink.type == 'Link') {
-				link = new Link(nodes[backupLink.nodeA], nodes[backupLink.nodeB]);
-				link.parallelPart = backupLink.parallelPart;
-				link.perpendicularPart = backupLink.perpendicularPart;
-				link.text = backupLink.text;
-				link.lineAngleAdjust = backupLink.lineAngleAdjust;
-			}
-			if(link != null) {
-				links.push(link);
-			}
+		var parsed = deserializeFSM(raw);
+		if(parsed) {
+			applyDeserializedFSM(parsed);
 		}
 	} catch(e) {
-		localStorage['fsm'] = '';
+		writeStorage('fsm', '');
+		nodes = [];
+		links = [];
 	}
 }
 
@@ -1257,13 +1063,12 @@ function serializeFSM() {
 	};
 	for(var i = 0; i < nodes.length; i++) {
 		var node = nodes[i];
-		var backupNode = {
+		backup.nodes.push({
 			'x': node.x,
 			'y': node.y,
 			'text': node.text,
 			'isAcceptState': node.isAcceptState,
-		};
-		backup.nodes.push(backupNode);
+		});
 	}
 	for(var i = 0; i < links.length; i++) {
 		var link = links[i];
@@ -1303,11 +1108,7 @@ function serializeFSM() {
 }
 
 function saveBackup() {
-	if(!localStorage || !JSON) {
-		return;
-	}
-
-	localStorage['fsm'] = serializeFSM();
+	writeStorage('fsm', serializeFSM());
 }
 
 /*
@@ -1338,221 +1139,783 @@ function saveBackup() {
  OTHER DEALINGS IN THE SOFTWARE.
 */
 
-
-
 // ==========================================
 // MODERN FEATURES & ENHANCEMENTS BY ANTIGRAVITY
 // ==========================================
 
 // --- Undo / Redo System ---
+const MAX_HISTORY = 100;
 let historyStack = [];
 let historyIndex = -1;
 let isRestoringHistory = false;
 
+function updateHistoryButtons() {
+	const btnUndo = document.getElementById('btnUndo');
+	const btnRedo = document.getElementById('btnRedo');
+	if(btnUndo) btnUndo.disabled = historyIndex <= 0;
+	if(btnRedo) btnRedo.disabled = historyIndex < 0 || historyIndex >= historyStack.length - 1;
+}
+
 function pushHistory() {
-    if (isRestoringHistory) return;
-    const stateStr = serializeFSM();
-    if (historyIndex >= 0 && historyStack[historyIndex] === stateStr) return;
-    historyStack = historyStack.slice(0, historyIndex + 1);
-    historyStack.push(stateStr);
-    historyIndex++;
-    localStorage['fsm'] = stateStr;
+	if(isRestoringHistory) return;
+	const stateStr = serializeFSM();
+	if(historyIndex >= 0 && historyStack[historyIndex] === stateStr) {
+		updateHistoryButtons();
+		return;
+	}
+	historyStack = historyStack.slice(0, historyIndex + 1);
+	historyStack.push(stateStr);
+	if(historyStack.length > MAX_HISTORY) {
+		historyStack.shift();
+	}
+	historyIndex = historyStack.length - 1;
+	writeStorage('fsm', stateStr);
+	updateHistoryButtons();
+}
+
+function commitState() {
+	saveBackup();
+	pushHistory();
+}
+
+function restoreHistoryState(stateStr) {
+	isRestoringHistory = true;
+	try {
+		const parsed = deserializeFSM(stateStr);
+		if(parsed) {
+			applyDeserializedFSM(parsed);
+		}
+		writeStorage('fsm', stateStr);
+	} finally {
+		isRestoringHistory = false;
+	}
+	stopSimulation();
+	selectedObject = null;
+	currentLink = null;
+	movingObject = false;
+	syncMobileTextInput(false);
+	updateHistoryButtons();
+	draw();
 }
 
 function undo() {
-    pushHistory();
-    if (historyIndex > 0) {
-        historyIndex--;
-        isRestoringHistory = true;
-        localStorage['fsm'] = historyStack[historyIndex];
-        restoreBackup();
-        isRestoringHistory = false;
-        selectedObject = null;
-        currentLink = null;
-        movingObject = false;
-        syncMobileTextInput(false);
-        draw();
-    }
+	if(historyIndex > 0) {
+		historyIndex--;
+		restoreHistoryState(historyStack[historyIndex]);
+	}
 }
 
 function redo() {
-    if (historyIndex < historyStack.length - 1) {
-        historyIndex++;
-        isRestoringHistory = true;
-        localStorage['fsm'] = historyStack[historyIndex];
-        restoreBackup();
-        isRestoringHistory = false;
-        selectedObject = null;
-        currentLink = null;
-        movingObject = false;
-        syncMobileTextInput(false);
-        draw();
-    }
+	if(historyIndex < historyStack.length - 1) {
+		historyIndex++;
+		restoreHistoryState(historyStack[historyIndex]);
+	}
 }
 
 function deleteSelectedObject() {
-    if(selectedObject == null) return;
+	if(selectedObject == null) return;
+	stopSimulation();
 
-    for(var i = 0; i < nodes.length; i++) {
-        if(nodes[i] == selectedObject) {
-            nodes.splice(i--, 1);
-        }
-    }
-    for(var j = 0; j < links.length; j++) {
-        if(links[j] == selectedObject || links[j].node == selectedObject || links[j].nodeA == selectedObject || links[j].nodeB == selectedObject) {
-            links.splice(j--, 1);
-        }
-    }
-    selectedObject = null;
-    currentLink = null;
-    movingObject = false;
-    syncMobileTextInput(false);
-    draw();
+	for(var i = 0; i < nodes.length; i++) {
+		if(nodes[i] == selectedObject) {
+			nodes.splice(i--, 1);
+		}
+	}
+	for(var j = 0; j < links.length; j++) {
+		if(links[j] == selectedObject || links[j].node == selectedObject || links[j].nodeA == selectedObject || links[j].nodeB == selectedObject) {
+			links.splice(j--, 1);
+		}
+	}
+	selectedObject = null;
+	currentLink = null;
+	movingObject = false;
+	syncMobileTextInput(false);
+	commitState();
+	draw();
 }
-
-// Intercept saveBackup to also push to history
-const originalSaveBackup = saveBackup;
-saveBackup = function() {
-    originalSaveBackup();
-    pushHistory();
-};
 
 // --- Save / Load JSON ---
 function saveJSON() {
-    originalSaveBackup();
-    const data = localStorage['fsm'];
-    const blob = new Blob([data], {type: "application/json"});
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'fsm_project.json';
-    a.click();
-    URL.revokeObjectURL(url);
+	const data = serializeFSM();
+	writeStorage('fsm', data);
+	const blob = new Blob([data], { type: 'application/json' });
+	const url = URL.createObjectURL(blob);
+	const a = document.createElement('a');
+	a.href = url;
+	a.download = 'fsm_project.json';
+	a.click();
+	URL.revokeObjectURL(url);
 }
 
 function loadJSON(e) {
-    const file = e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = function(e) {
-        localStorage['fsm'] = e.target.result;
-        restoreBackup();
-        pushHistory();
-        draw();
-    };
-    reader.readAsText(file);
+	const fileInput = e.target;
+	const file = fileInput.files && fileInput.files[0];
+	if(!file) return;
+	const reader = new FileReader();
+	reader.onload = function(evt) {
+		try {
+			const parsed = deserializeFSM(evt.target.result);
+			if(!parsed) {
+				throw new Error('File is empty.');
+			}
+			stopSimulation();
+			applyDeserializedFSM(parsed);
+			selectedObject = null;
+			currentLink = null;
+			movingObject = false;
+			syncMobileTextInput(false);
+			commitState();
+			draw();
+		} catch(err) {
+			alert('Could not load JSON file: ' + (err && err.message ? err.message : 'Invalid format.'));
+		}
+	};
+	reader.readAsText(file);
+	fileInput.value = '';
+}
+
+// --- Transition Helpers ---
+function isEpsilonSymbol(symbol) {
+	const s = (symbol || '').trim();
+	const lower = s.toLowerCase();
+	return s === '' || lower === '\\epsilon' || s === 'ε' || lower === '\\lambda' || s === 'λ';
+}
+
+function getTransitionSymbols(link) {
+	const raw = (link.text || '').trim();
+	if(raw === '') return [''];
+	return raw.split(',').map(function(s) { return s.trim(); });
+}
+
+function getOutgoingTransitions(node) {
+	const result = [];
+	for(let link of links) {
+		if(link instanceof Link && link.nodeA === node) {
+			result.push({ link: link, target: link.nodeB });
+		} else if(link instanceof SelfLink && link.node === node) {
+			result.push({ link: link, target: node });
+		}
+	}
+	return result;
+}
+
+function setValidationMessage(text, color) {
+	const msgEl = document.getElementById('validation-msg');
+	if(!msgEl) return;
+	msgEl.innerText = text;
+	msgEl.style.color = color || '';
 }
 
 // --- Validation (DFA vs NFA) ---
 function validateFSM() {
-    const msgEl = document.getElementById('validation-msg');
-    let isNFA = false;
+	if(nodes.length === 0) {
+		setValidationMessage('Add some states first!', '#94a3b8');
+		return;
+	}
 
-    // Check for empty transitions and multiple same-char transitions
-    for (let node of nodes) {
-        let transitions = [];
-        for (let link of links) {
-            if (link.nodeA === node || (link.node && link.node === node)) {
-                let chars = link.text.split(',').map(c => c.trim());
-                for (let c of chars) {
-                    if (c === '' || c.toLowerCase() === '\\epsilon' || c === 'ε') {
-                        isNFA = true;
-                    } else {
-                        if (transitions.includes(c)) isNFA = true;
-                        transitions.push(c);
-                    }
-                }
-            }
-        }
-    }
+	let isNFA = false;
+	const reasons = [];
 
-    if (nodes.length === 0) {
-        msgEl.innerText = "Add some states first!";
-        msgEl.style.color = "gray";
-        return;
-    }
+	const startNodes = new Set();
+	for(let link of links) {
+		if(link instanceof StartLink && link.node) {
+			startNodes.add(link.node);
+		}
+	}
+	if(startNodes.size > 1) {
+		isNFA = true;
+		reasons.push('multiple start states');
+	}
 
-    if (isNFA) {
-        msgEl.innerText = "Status: Nondeterministic Finite Automaton (NFA)";
-        msgEl.style.color = "#f59e0b";
-    } else {
-        msgEl.innerText = "Status: Deterministic Finite Automaton (DFA)";
-        msgEl.style.color = "#10b981";
-    }
+	let hasEpsilon = false;
+	let hasDuplicate = false;
+
+	for(let node of nodes) {
+		const seenSymbols = new Set();
+		const outgoing = getOutgoingTransitions(node);
+		for(let entry of outgoing) {
+			const symbols = getTransitionSymbols(entry.link);
+			for(let sym of symbols) {
+				if(isEpsilonSymbol(sym)) {
+					isNFA = true;
+					hasEpsilon = true;
+				} else {
+					const normalized = convertLatexShortcuts(sym);
+					if(seenSymbols.has(normalized)) {
+						isNFA = true;
+						hasDuplicate = true;
+					}
+					seenSymbols.add(normalized);
+				}
+			}
+		}
+	}
+
+	if(hasEpsilon) reasons.push('epsilon/empty transition');
+	if(hasDuplicate) reasons.push('multiple transitions on same symbol');
+
+	const startTip = startNodes.size === 0 ? ' (No start state set)' : '';
+
+	if(isNFA) {
+		setValidationMessage('Status: Nondeterministic Finite Automaton (NFA) — ' + reasons.join(', ') + startTip, '#f59e0b');
+	} else {
+		setValidationMessage('Status: Deterministic Finite Automaton (DFA)' + startTip, '#10b981');
+	}
 }
 
-// --- Simulate ---
+// --- Simulate (supports both DFA and NFA with epsilon transitions) ---
+function epsilonClosure(initialNodes) {
+	const visited = new Set(initialNodes);
+	const queue = Array.from(initialNodes);
+
+	while(queue.length > 0) {
+		const node = queue.shift();
+		const outgoing = getOutgoingTransitions(node);
+		for(let entry of outgoing) {
+			const symbols = getTransitionSymbols(entry.link);
+			if(symbols.some(isEpsilonSymbol) && !visited.has(entry.target)) {
+				visited.add(entry.target);
+				queue.push(entry.target);
+			}
+		}
+	}
+
+	return visited;
+}
+
 function simulateFSM() {
-    const input = prompt("Enter a string to simulate:");
-    if (input === null) return;
-    
-    // Simple basic visual simulation
-    let startNode = nodes[0];
-    for (let link of links) {
-        if (link instanceof StartLink) {
-            startNode = link.node;
-            break;
-        }
-    }
-    
-    if (!startNode) {
-        alert("Please add a start state indicator! (Shift-drag from empty space)");
-        return;
-    }
-    
-    let currentNode = startNode;
-    let i = 0;
-    
-    function step() {
-        selectedObject = currentNode;
-        draw();
-        
-        if (i >= input.length) {
-            setTimeout(() => {
-                selectedObject = null;
-                draw();
-                if (currentNode.isAcceptState) {
-                    alert("String ACCEPTED!");
-                } else {
-                    alert("String REJECTED!");
-                }
-            }, 500);
-            return;
-        }
-        
-        let char = input[i];
-        let nextNode = null;
-        let activeLink = null;
-        
-        for (let link of links) {
-            let isOutgoingLink = link instanceof Link && link.nodeA === currentNode;
-            let isSelfLink = link instanceof SelfLink && link.node === currentNode;
-            if ((isOutgoingLink || isSelfLink) && link.text.split(',').map(s=>s.trim()).includes(char)) {
-                nextNode = isSelfLink ? currentNode : link.nodeB;
-                activeLink = link;
-                break;
-            }
-        }
-        
-        if (!nextNode) {
-            alert(`Rejected: No outgoing arrow labeled '${char}' from state '${currentNode.text || '(unnamed)'}'.`);
-            selectedObject = null;
-            draw();
-            return;
-        }
-        
-        setTimeout(() => {
-            selectedObject = activeLink;
-            draw();
-            setTimeout(() => {
-                currentNode = nextNode;
-                i++;
-                step();
-            }, 500);
-        }, 500);
-    }
-    
-    step();
+	stopSimulation();
+
+	if(nodes.length === 0) {
+		setValidationMessage('Add some states first!', '#94a3b8');
+		alert('Add some states first! (Double-click / double-tap the canvas)');
+		return;
+	}
+
+	const input = prompt('Enter a string to simulate:');
+	if(input === null) return;
+
+	const startNodes = [];
+	for(let link of links) {
+		if(link instanceof StartLink && link.node && !startNodes.includes(link.node)) {
+			startNodes.push(link.node);
+		}
+	}
+
+	let usedFallbackStart = false;
+	if(startNodes.length === 0) {
+		startNodes.push(nodes[0]);
+		usedFallbackStart = true;
+	}
+
+	selectedObject = null;
+	syncMobileTextInput(false);
+
+	let currentStates = epsilonClosure(startNodes);
+	let i = 0;
+
+	function scheduleStep(fn, delay) {
+		const id = setTimeout(fn, delay);
+		simulationTimers.push(id);
+	}
+
+	function step() {
+		simulatedObjects = new Set(currentStates);
+		draw();
+
+		if(i >= input.length) {
+			scheduleStep(function() {
+				const accepted = Array.from(currentStates).some(function(n) { return n.isAcceptState; });
+				stopSimulation();
+				if(accepted) {
+					setValidationMessage('Simulation: "' + input + '" ACCEPTED!', '#10b981');
+					alert('String ACCEPTED!');
+				} else {
+					setValidationMessage('Simulation: "' + input + '" REJECTED!', '#ef4444');
+					alert('String REJECTED!');
+				}
+			}, 500);
+			return;
+		}
+
+		const char = input[i];
+		const prefix = usedFallbackStart && i === 0 ? ' (using first state)' : '';
+		setValidationMessage('Simulating "' + input + '" — step ' + (i + 1) + '/' + input.length + " ('" + char + "')" + prefix, '#c084fc');
+
+		const nextDirectStates = new Set();
+		const activeLinks = new Set();
+
+		for(let node of currentStates) {
+			const outgoing = getOutgoingTransitions(node);
+			for(let entry of outgoing) {
+				const symbols = getTransitionSymbols(entry.link);
+				const matches = symbols.some(function(sym) {
+					return !isEpsilonSymbol(sym) && (sym === char || convertLatexShortcuts(sym) === char);
+				});
+				if(matches) {
+					nextDirectStates.add(entry.target);
+					activeLinks.add(entry.link);
+				}
+			}
+		}
+
+		if(nextDirectStates.size === 0) {
+			const stateNames = Array.from(currentStates).map(function(n) { return n.text || '(unnamed)'; }).join(', ');
+			const reason = "Rejected: No outgoing arrow labeled '" + char + "' from state(s) " + stateNames + '.';
+			stopSimulation();
+			setValidationMessage(reason, '#ef4444');
+			alert(reason);
+			return;
+		}
+
+		scheduleStep(function() {
+			simulatedObjects = new Set(activeLinks);
+			draw();
+			scheduleStep(function() {
+				currentStates = epsilonClosure(nextDirectStates);
+				i++;
+				step();
+			}, 500);
+		}, 500);
+	}
+
+	step();
+}
+
+// --- Initialization ---
+let initialized = false;
+
+function init() {
+	if(initialized) return;
+	initialized = true;
+
+	canvas = document.getElementById('canvas');
+	if(!canvas) return;
+
+	if(isTouchDevice()) {
+		ensureMobileTextInput();
+		var arrowBtn = document.getElementById('btnArrowMode');
+		if(arrowBtn) arrowBtn.style.display = '';
+	}
+
+	restoreBackup();
+	pushHistory();
+	draw();
+	startRenderLoop();
+
+	function handlePointerMove(mouse) {
+		if(currentLink != null) {
+			var targetNode = selectObject(mouse.x, mouse.y);
+			if(!(targetNode instanceof Node)) {
+				targetNode = null;
+			}
+
+			if(selectedObject == null) {
+				if(targetNode != null) {
+					currentLink = new StartLink(targetNode, originalClick);
+				} else {
+					currentLink = new TemporaryLink(originalClick, mouse);
+				}
+			} else {
+				if(targetNode == selectedObject) {
+					currentLink = new SelfLink(selectedObject, mouse);
+				} else if(targetNode != null) {
+					currentLink = new Link(selectedObject, targetNode);
+				} else {
+					currentLink = new TemporaryLink(selectedObject.closestPointOnCircle(mouse.x, mouse.y), mouse);
+				}
+			}
+			draw();
+		}
+
+		if(movingObject && selectedObject != null) {
+			selectedObject.setAnchorPoint(mouse.x, mouse.y);
+			if(selectedObject instanceof Node) {
+				snapNode(selectedObject);
+			}
+			draw();
+		}
+	}
+
+	canvas.onmousedown = function(e) {
+		stopSimulation();
+		canvas.focus();
+		var mouse = crossBrowserRelativeMousePos(e);
+		var isShift = shift || e.shiftKey || !!window._touchArrowMode;
+		selectedObject = selectObject(mouse.x, mouse.y);
+		movingObject = false;
+		originalClick = mouse;
+
+		if(selectedObject != null) {
+			if(isShift && selectedObject instanceof Node) {
+				currentLink = new SelfLink(selectedObject, mouse);
+			} else {
+				movingObject = true;
+				if(selectedObject.setMouseStart) {
+					selectedObject.setMouseStart(mouse.x, mouse.y);
+				}
+			}
+			resetCaret();
+		} else if(isShift) {
+			currentLink = new TemporaryLink(mouse, mouse);
+		}
+		syncMobileTextInput(false);
+		draw();
+
+		if(canvasHasFocus()) {
+			// disable drag-and-drop only if the canvas is already focused
+			return false;
+		} else {
+			// otherwise, let the browser switch the focus away from wherever it was
+			resetCaret();
+			return true;
+		}
+	};
+
+	canvas.ondblclick = function(e) {
+		stopSimulation();
+		canvas.focus();
+		var mouse = crossBrowserRelativeMousePos(e);
+		selectedObject = selectObject(mouse.x, mouse.y);
+
+		if(selectedObject == null) {
+			selectedObject = new Node(mouse.x, mouse.y);
+			nodes.push(selectedObject);
+			resetCaret();
+			syncMobileTextInput(false);
+			commitState();
+			draw();
+		} else if(selectedObject instanceof Node) {
+			selectedObject.isAcceptState = !selectedObject.isAcceptState;
+			syncMobileTextInput(false);
+			commitState();
+			draw();
+		}
+	};
+
+	window.addEventListener('mousemove', function(e) {
+		if(currentLink == null && !movingObject) return;
+		var mouse = crossBrowserRelativeMousePos(e);
+		handlePointerMove(mouse);
+	});
+
+	window.addEventListener('mouseup', function() {
+		if(!movingObject && currentLink == null) return;
+		var wasMoving = movingObject;
+		movingObject = false;
+
+		if(currentLink != null) {
+			if(!(currentLink instanceof TemporaryLink)) {
+				selectedObject = currentLink;
+				links.push(currentLink);
+				resetCaret();
+				syncMobileTextInput(false);
+				commitState();
+			}
+			currentLink = null;
+			draw();
+		} else if(wasMoving) {
+			commitState();
+		}
+	});
+
+	// ---- Touch Support ----
+	var lastTapTime = 0;
+	var lastTapPos = null;
+	var touchStartObject = null;
+	var touchStartedArrow = false;
+	var touchDidMove = false;
+
+	function getTouchPos(touch) {
+		var rect = canvas.getBoundingClientRect();
+		var scaleX = canvas.width / (rect.width || 1);
+		var scaleY = canvas.height / (rect.height || 1);
+		return {
+			'x': (touch.clientX - rect.left) * scaleX,
+			'y': (touch.clientY - rect.top) * scaleY
+		};
+	}
+
+	function resetTouchState() {
+		movingObject = false;
+		currentLink = null;
+		touchStartObject = null;
+		touchStartedArrow = false;
+		touchDidMove = false;
+	}
+
+	canvas.addEventListener('touchstart', function(e) {
+		e.preventDefault();
+		stopSimulation();
+		var touch = e.changedTouches[0];
+		if(!touch) return;
+		var mouse = getTouchPos(touch);
+
+		// Double-tap to add state / toggle accept (only when not in Arrow Mode and near previous tap)
+		var now = Date.now();
+		var withinDoubleTapDist = false;
+		if(lastTapPos) {
+			var tapDx = mouse.x - lastTapPos.x;
+			var tapDy = mouse.y - lastTapPos.y;
+			withinDoubleTapDist = (tapDx * tapDx + tapDy * tapDy) <= 1600; // 40px radius
+		}
+		var doubleTap = !shift && e.touches.length === 1 && (now - lastTapTime) < 300 && withinDoubleTapDist;
+
+		if(doubleTap) {
+			lastTapTime = 0;
+			lastTapPos = null;
+			resetTouchState();
+			selectedObject = selectObject(mouse.x, mouse.y);
+			if(selectedObject == null) {
+				selectedObject = new Node(mouse.x, mouse.y);
+				nodes.push(selectedObject);
+				resetCaret();
+				syncMobileTextInput(true);
+				commitState();
+				draw();
+			} else if(selectedObject instanceof Node) {
+				selectedObject.isAcceptState = !selectedObject.isAcceptState;
+				syncMobileTextInput(true);
+				commitState();
+				draw();
+			}
+			return;
+		}
+
+		lastTapTime = now;
+		lastTapPos = mouse;
+
+		selectedObject = selectObject(mouse.x, mouse.y);
+		movingObject = false;
+		originalClick = mouse;
+		touchStartObject = selectedObject;
+		touchStartedArrow = !!(shift && selectedObject instanceof Node);
+		touchDidMove = false;
+
+		if(selectedObject != null) {
+			if(shift && selectedObject instanceof Node) {
+				currentLink = new SelfLink(selectedObject, mouse);
+			} else {
+				movingObject = true;
+				if(selectedObject.setMouseStart) {
+					selectedObject.setMouseStart(mouse.x, mouse.y);
+				}
+			}
+			resetCaret();
+		} else if(shift) {
+			currentLink = new TemporaryLink(mouse, mouse);
+		}
+		syncMobileTextInput(false);
+		draw();
+	}, { passive: false });
+
+	canvas.addEventListener('touchmove', function(e) {
+		e.preventDefault();
+		var touch = e.changedTouches[0];
+		if(!touch) return;
+		var mouse = getTouchPos(touch);
+		if(originalClick) {
+			var moveDx = mouse.x - originalClick.x;
+			var moveDy = mouse.y - originalClick.y;
+			if(moveDx * moveDx + moveDy * moveDy > 36) {
+				touchDidMove = true;
+				lastTapTime = 0;
+				lastTapPos = null;
+			}
+		}
+
+		handlePointerMove(mouse);
+	}, { passive: false });
+
+	canvas.addEventListener('touchend', function(e) {
+		e.preventDefault();
+		var wasMoving = movingObject;
+		movingObject = false;
+		var touch = e.changedTouches[0];
+		var mouse = touch ? getTouchPos(touch) : originalClick;
+
+		if(currentLink != null) {
+			if(touchStartedArrow && touchStartObject instanceof Node) {
+				var targetNode = mouse ? selectObject(mouse.x, mouse.y) : null;
+				if(!(targetNode instanceof Node)) {
+					targetNode = null;
+				}
+				if(targetNode == touchStartObject || targetNode == null || !touchDidMove) {
+					currentLink = new SelfLink(touchStartObject, mouse || originalClick);
+				}
+			}
+			if(!(currentLink instanceof TemporaryLink)) {
+				selectedObject = currentLink;
+				links.push(currentLink);
+				resetCaret();
+				syncMobileTextInput(true);
+				commitState();
+			}
+			currentLink = null;
+			draw();
+		} else {
+			if(wasMoving && touchDidMove) {
+				commitState();
+			}
+			if(!touchDidMove) {
+				syncMobileTextInput(true);
+			}
+		}
+		touchStartObject = null;
+		touchStartedArrow = false;
+		touchDidMove = false;
+
+		// Auto-reset arrow mode after gesture
+		if(window._touchArrowMode) {
+			setArrowMode(false);
+		}
+	}, { passive: false });
+
+	canvas.addEventListener('touchcancel', function() {
+		resetTouchState();
+		if(window._touchArrowMode) {
+			setArrowMode(false);
+		}
+		draw();
+	});
+
+	// ---- Keyboard Support ----
+	document.addEventListener('keydown', function(e) {
+		if(e.key === 'Shift') {
+			shift = true;
+			return;
+		}
+
+		if(document.activeElement === mobileTextInput) {
+			return;
+		}
+
+		if(!canvasHasFocus()) {
+			return;
+		}
+
+		// Undo / Redo keyboard shortcuts
+		if((e.ctrlKey || e.metaKey) && !e.altKey) {
+			var lowerKey = e.key.toLowerCase();
+			if(lowerKey === 'z') {
+				e.preventDefault();
+				if(e.shiftKey) {
+					redo();
+				} else {
+					undo();
+				}
+				return;
+			}
+			if(lowerKey === 'y') {
+				e.preventDefault();
+				redo();
+				return;
+			}
+		}
+
+		if(e.key === 'Escape') {
+			if(selectedObject != null) {
+				selectedObject = null;
+				syncMobileTextInput(false);
+				draw();
+			}
+			return;
+		}
+
+		if(e.key === 'Backspace') {
+			if(selectedObject != null && 'text' in selectedObject) {
+				stopSimulation();
+				selectedObject.text = selectedObject.text.slice(0, -1);
+				syncMobileTextInput(false);
+				commitState();
+				resetCaret();
+				draw();
+			}
+			e.preventDefault();
+			return;
+		}
+
+		if(e.key === 'Delete') {
+			if(selectedObject != null) {
+				deleteSelectedObject();
+				e.preventDefault();
+			}
+			return;
+		}
+
+		if(!e.isComposing && e.key.length === 1 && !e.metaKey && !e.altKey && !e.ctrlKey && selectedObject != null && 'text' in selectedObject) {
+			stopSimulation();
+			selectedObject.text += e.key;
+			syncMobileTextInput(false);
+			commitState();
+			resetCaret();
+			draw();
+			e.preventDefault();
+		}
+	});
+
+	document.addEventListener('keyup', function(e) {
+		if(e.key === 'Shift' && !window._touchArrowMode) {
+			shift = false;
+		}
+	});
+
+	window.addEventListener('blur', function() {
+		if(!window._touchArrowMode) {
+			shift = false;
+		}
+	});
+
+	// ---- Responsive Canvas Sizing ----
+	function resizeCanvas() {
+		var container = canvas.parentElement;
+		if(!container) return;
+		var containerStyle = window.getComputedStyle(container);
+		var paddingX = parseFloat(containerStyle.paddingLeft) + parseFloat(containerStyle.paddingRight);
+		var availW = Math.max(0, container.clientWidth - paddingX);
+		var cssWidth = Math.min(800, availW || Math.max(200, window.innerWidth - 20));
+		canvas.style.width = cssWidth + 'px';
+		canvas.style.height = (cssWidth * 0.75) + 'px';
+	}
+	requestAnimationFrame(resizeCanvas);
+	window.addEventListener('resize', resizeCanvas);
+
+	// ---- UI Button Bindings ----
+	var btnUndo = document.getElementById('btnUndo');
+	var btnRedo = document.getElementById('btnRedo');
+	var btnDelete = document.getElementById('btnDelete');
+	var btnValidate = document.getElementById('btnValidate');
+	var btnSimulate = document.getElementById('btnSimulate');
+	var btnArrowMode = document.getElementById('btnArrowMode');
+	var btnExportPNG = document.getElementById('btnExportPNG');
+	var btnExportSVG = document.getElementById('btnExportSVG');
+	var btnExportLaTeX = document.getElementById('btnExportLaTeX');
+	var btnSaveJSON = document.getElementById('btnSaveJSON');
+	var btnLoadJSON = document.getElementById('btnLoadJSON');
+	var fileInput = document.getElementById('fileInput');
+	var outputEl = document.getElementById('output');
+
+	if(btnUndo) btnUndo.onclick = undo;
+	if(btnRedo) btnRedo.onclick = redo;
+	if(btnDelete) btnDelete.onclick = deleteSelectedObject;
+	if(btnValidate) btnValidate.onclick = validateFSM;
+	if(btnSimulate) btnSimulate.onclick = simulateFSM;
+	if(btnExportPNG) btnExportPNG.onclick = saveAsPNG;
+	if(btnExportSVG) btnExportSVG.onclick = saveAsSVG;
+	if(btnExportLaTeX) btnExportLaTeX.onclick = saveAsLaTeX;
+	if(btnSaveJSON) btnSaveJSON.onclick = saveJSON;
+	if(btnLoadJSON && fileInput) btnLoadJSON.onclick = function() { fileInput.click(); };
+	if(fileInput) fileInput.onchange = loadJSON;
+	if(btnArrowMode) {
+		btnArrowMode.addEventListener('click', function() {
+			setArrowMode(!window._touchArrowMode);
+		});
+	}
+	if(outputEl) {
+		outputEl.addEventListener('input', function() {
+			outputEl.classList.toggle('active', outputEl.value.trim() !== '');
+		});
+	}
 }
 
 // Bind to window for ES Module environment
@@ -1566,13 +1929,8 @@ window.validateFSM = validateFSM;
 window.simulateFSM = simulateFSM;
 window.saveJSON = saveJSON;
 
-document.addEventListener("DOMContentLoaded", () => {
-    document.getElementById('btnUndo').onclick = undo;
-    document.getElementById('btnRedo').onclick = redo;
-    document.getElementById('btnDelete').onclick = deleteSelectedObject;
-    document.getElementById('btnValidate').onclick = validateFSM;
-    document.getElementById('btnSimulate').onclick = simulateFSM;
-    document.getElementById('btnSaveJSON').onclick = saveJSON;
-    document.getElementById('btnLoadJSON').onclick = () => document.getElementById('fileInput').click();
-    document.getElementById('fileInput').onchange = loadJSON;
-});
+if(document.readyState === 'loading') {
+	document.addEventListener('DOMContentLoaded', init);
+} else {
+	init();
+}

@@ -2,7 +2,7 @@ const fs = require('fs');
 const http = require('http');
 const path = require('path');
 
-const root = path.join(__dirname, 'dist');
+const root = path.resolve(__dirname, 'dist');
 const types = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -11,11 +11,19 @@ const types = {
 };
 
 http.createServer((req, res) => {
-  let pathname = decodeURIComponent(req.url.split('?')[0]);
+  let pathname;
+  try {
+    pathname = decodeURIComponent((req.url || '/').split('?')[0]);
+  } catch (e) {
+    res.writeHead(400);
+    res.end('Bad Request');
+    return;
+  }
+
   if (pathname === '/') pathname = '/index.html';
 
-  const filePath = path.join(root, pathname);
-  if (!filePath.startsWith(root)) {
+  const filePath = path.resolve(root, '.' + pathname);
+  if (filePath !== root && !filePath.startsWith(root + path.sep)) {
     res.writeHead(403);
     res.end('Forbidden');
     return;
