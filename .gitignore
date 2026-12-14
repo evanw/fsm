@@ -1,1 +1,4 @@
-/www/fsm.js
+node_modules/
+dist/
+.vercel/
+www/

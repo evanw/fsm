@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Finite State Machine Designer</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary: #6366f1;
+            --primary-hover: #4f46e5;
+            --bg-gradient: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%);
+            --glass-bg: rgba(255, 255, 255, 0.05);
+            --glass-border: rgba(255, 255, 255, 0.1);
+            --text-main: #f8fafc;
+            --text-muted: #cbd5e1;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: var(--bg-gradient);
+            color: var(--text-main);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 40px 20px;
+            overflow-x: hidden;
+        }
+
+        .header {
+            text-align: center;
+            margin-bottom: 30px;
+            animation: fadeInDown 0.8s ease-out;
+        }
+
+        h1 {
+            font-size: 3rem;
+            font-weight: 700;
+            background: linear-gradient(to right, #818cf8, #c084fc);
+            background-clip: text;
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            margin-bottom: 10px;
+        }
+
+        .subtitle {
+            color: var(--text-muted);
+            font-size: 1.1rem;
+            font-weight: 300;
+        }
+
+        .container {
+            display: flex;
+            gap: 30px;
+            max-width: 1200px;
+            width: 100%;
+            justify-content: center;
+            align-items: flex-start;
+            flex-wrap: wrap;
+        }
+
+        .canvas-container {
+            background: var(--glass-bg);
+            border: 1px solid var(--glass-border);
+            border-radius: 24px;
+            padding: 20px;
+            width: min(100%, 842px);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+            animation: fadeInUp 0.8s ease-out;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        #validation-msg {
+            min-height: 20px;
+            margin-bottom: 10px;
+            font-weight: 600;
+            font-size: 14px;
+            text-align: center;
+        }
+
+        canvas {
+            display: block;
+            background: #ffffff;
+            border-radius: 16px;
+            cursor: crosshair;
+            touch-action: none;
+            width: min(100%, 800px);
+            height: auto;
+            aspect-ratio: 4 / 3;
+            box-shadow: inset 0 2px 4px rgba(0,0,0,0.1);
+            transition: transform 0.3s ease;
+        }
+
+        canvas:focus {
+            outline: none;
+        }
+
+        canvas:focus-visible {
+            outline: 2px solid var(--primary);
+            outline-offset: 2px;
+        }
+
+        .sidebar {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            width: 100%;
+            max-width: 350px;
+            animation: fadeInRight 0.8s ease-out;
+        }
+
+        .card {
+            background: var(--glass-bg);
+            border: 1px solid var(--glass-border);
+            border-radius: 20px;
+            padding: 25px;
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.3);
+        }
+
+        .card h3 {
+            font-size: 1.2rem;
+            margin-bottom: 15px;
+            color: #fff;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .export-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+        }
+
+        .btn {
+            background: var(--glass-bg);
+            border: 1px solid var(--glass-border);
+            color: var(--text-main);
+            padding: 10px 16px;
+            border-radius: 12px;
+            font-family: inherit;
+            font-weight: 600;
+            font-size: 0.9rem;
+            cursor: pointer;
+            text-decoration: none;
+            transition: all 0.2s ease;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex: 1 1 calc(33.333% - 10px);
+            text-align: center;
+        }
+
+        .btn:hover:not(:disabled) {
+            background: var(--primary);
+            border-color: var(--primary);
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(99, 102, 241, 0.4);
+        }
+
+        .btn:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+
+        .btn-danger {
+            background: #ef4444;
+            color: #ffffff;
+            border-color: transparent;
+        }
+
+        .btn-danger:hover:not(:disabled) {
+            background: #dc2626;
+            border-color: transparent;
+            box-shadow: 0 4px 12px rgba(239, 68, 68, 0.4);
+        }
+
+        .btn-success {
+            background: #10b981;
+            color: #ffffff;
+            border-color: transparent;
+        }
+
+        .btn-success:hover:not(:disabled) {
+            background: #059669;
+            border-color: transparent;
+            box-shadow: 0 4px 12px rgba(16, 185, 129, 0.4);
+        }
+
+        .btn-accent {
+            background: #8b5cf6;
+            color: #ffffff;
+            border-color: transparent;
+        }
+
+        .btn-accent:hover:not(:disabled) {
+            background: #7c3aed;
+            border-color: transparent;
+            box-shadow: 0 4px 12px rgba(139, 92, 246, 0.4);
+        }
+
+        .btn-active {
+            background: var(--primary);
+            border-color: var(--primary);
+            color: #ffffff;
+        }
+
+        textarea {
+            width: 100%;
+            height: 120px;
+            background: rgba(0, 0, 0, 0.2);
+            border: 1px solid var(--glass-border);
+            border-radius: 12px;
+            color: var(--text-main);
+            padding: 15px;
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 0.9rem;
+            resize: vertical;
+            margin-top: 15px;
+            display: none;
+        }
+
+        textarea.active {
+            display: block;
+            animation: fadeIn 0.3s ease;
+        }
+
+        .instructions ul {
+            list-style: none;
+            margin-top: 10px;
+        }
+
+        .instructions li {
+            position: relative;
+            padding-left: 24px;
+            margin-bottom: 12px;
+            font-size: 0.95rem;
+            color: var(--text-muted);
+            line-height: 1.5;
+        }
+
+        .instructions li::before {
+            content: '->';
+            position: absolute;
+            left: 0;
+            color: var(--primary);
+            font-weight: bold;
+        }
+
+        .instructions b {
+            color: var(--text-main);
+            font-weight: 600;
+        }
+
+        .footer {
+            margin-top: 50px;
+            text-align: center;
+            color: var(--text-muted);
+            font-size: 0.9rem;
+            animation: fadeInUp 1s ease-out;
+        }
+
+        .footer a {
+            color: #818cf8;
+            text-decoration: none;
+            font-weight: 600;
+            transition: color 0.2s;
+        }
+
+        .footer a:hover {
+            color: #c084fc;
+        }
+
+        @keyframes fadeInUp {
+            from { opacity: 0; transform: translateY(20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        @keyframes fadeInDown {
+            from { opacity: 0; transform: translateY(-20px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        @keyframes fadeInRight {
+            from { opacity: 0; transform: translateX(20px); }
+            to { opacity: 1; transform: translateX(0); }
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to { opacity: 1; }
+        }
+
+        .error {
+            display: block;
+            color: #ef4444;
+            font-size: 1.2rem;
+            padding: 30px;
+            text-align: center;
+        }
+
+        /* Mobile responsive */
+        @media (max-width: 650px) {
+            body { padding: 16px 10px; }
+            h1 { font-size: 2rem; }
+            .subtitle { font-size: 0.9rem; }
+            .container { gap: 14px; }
+            .canvas-container { padding: 10px; border-radius: 14px; }
+            .sidebar { max-width: 100%; }
+            .card { padding: 14px; }
+            .btn { padding: 8px 10px; font-size: 0.8rem; }
+        }
+    </style>
+    <script type="module" src="./src/main.js"></script>
+</head>
+<body>
+    <div class="header">
+        <h1>FSM Designer</h1>
+        <p class="subtitle">Design Finite State Machines with elegance and ease.</p>
+    </div>
+
+    <div class="container">
+        <div class="canvas-container">
+            <div id="validation-msg"></div>
+            <canvas id="canvas" width="800" height="600" tabindex="0">
+                <span class="error">Your browser does not support the HTML5 &lt;canvas&gt; element</span>
+            </canvas>
+        </div>
+
+        <div class="sidebar">
+            <div class="card">
+                <h3>Tools &amp; Actions</h3>
+                <div class="export-actions">
+                    <button type="button" id="btnUndo" class="btn">Undo</button>
+                    <button type="button" id="btnRedo" class="btn">Redo</button>
+                    <button type="button" id="btnDelete" class="btn btn-danger">Delete</button>
+                    <button type="button" id="btnValidate" class="btn btn-success">Validate NFA/DFA</button>
+                    <button type="button" id="btnSimulate" class="btn btn-accent">Simulate</button>
+                    <button type="button" id="btnArrowMode" class="btn" style="display:none;">Arrow Mode</button>
+                </div>
+            </div>
+
+            <div class="card">
+                <h3>Import / Export</h3>
+                <div class="export-actions">
+                    <button type="button" id="btnExportPNG" class="btn">PNG</button>
+                    <button type="button" id="btnExportSVG" class="btn">SVG</button>
+                    <button type="button" id="btnExportLaTeX" class="btn">LaTeX</button>
+                    <button type="button" id="btnSaveJSON" class="btn">Save JSON</button>
+                    <button type="button" id="btnLoadJSON" class="btn">Load JSON</button>
+                </div>
+                <input type="file" id="fileInput" style="display:none" accept=".json,application/json">
+                <textarea id="output" placeholder="Export output will appear here..."></textarea>
+            </div>
+
+            <div class="card instructions">
+                <h3>Controls</h3>
+                <ul>
+                    <li><b>Add state:</b> Double-click / double-tap empty canvas</li>
+                    <li><b>Accept state:</b> Double-click / double-tap a state</li>
+                    <li><b>Arrow (desktop):</b> Shift-drag from state (or empty space for start arrow)</li>
+                    <li><b>Arrow (mobile):</b> Tap "Arrow Mode" then drag</li>
+                    <li><b>Move:</b> Drag a state or curve an arrow</li>
+                    <li><b>Delete:</b> Select &amp; press Delete (or tap Delete)</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <div class="footer">
+        <p>Created by <a href="http://madebyevan.com/">Evan Wallace</a>. Enhanced by Antigravity.</p>
+    </div>
+</body>
+</html>
